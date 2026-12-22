@@ -1,0 +1,64 @@
+name: Build Windows Executable
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Generate application icon
+        run: |
+          python -c "from portal_client import ConnectionState; from tray_app import create_status_icon; img = create_status_icon(ConnectionState.ONLINE, size=256); img.save('app_icon.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+
+      - name: Build single-file executable
+        run: |
+          python -m PyInstaller `
+            --noconfirm `
+            --clean `
+            --onefile `
+            --windowed `
+            --name "GSB-WiFi-OtoGiris" `
+            --icon "app_icon.ico" `
+            --hidden-import "pystray._win32" `
+            --hidden-import "keyring.backends.Windows" `
+            --collect-submodules "keyring" `
+            --collect-submodules "win32ctypes" `
+            --collect-data "keyring" `
+            main.py
+
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GSB-WiFi-OtoGiris-windows
+          path: dist/GSB-WiFi-OtoGiris.exe
+          if-no-files-found: error
+
+      - name: Attach executable to GitHub Release (on version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/GSB-WiFi-OtoGiris.exe

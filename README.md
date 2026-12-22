@@ -16,6 +16,8 @@ Python veya herhangi bir sanal ortam kurmanıza gerek yoktur:
 4. Pencereyi `X` ile kapatsanız bile uygulama saatin yanındaki **sistem tepsisinde** çalışmaya devam eder ve oturum düştüğünde otomatik yeniden giriş yapar.
 
 > **Windows açılışında otomatik başlatma:** İndirdiğiniz `GSB-WiFi-OtoGiris.exe` dosyasının kısayolunu `Win + R` → `shell:startup` klasörüne ekleyebilirsiniz.
+>
+> **SmartScreen uyarısı:** Uygulama açık kaynaklı ve şu an kod imzasız bir `.exe` olduğundan ilk çalıştırmada Windows SmartScreen *"Bilinmeyen yayımcı"* uyarısı gösterebilir. `Ek bilgi → Yine de çalıştır` diyerek açabilir veya kaynak koddan kendiniz derleyebilirsiniz. Ayrıntılar için [Code Signing & Privacy Policy](CODE_SIGNING_POLICY.md).
 
 ## Özellikler
 
