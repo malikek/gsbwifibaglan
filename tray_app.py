@@ -59,12 +59,16 @@ class GsbTrayApp:
         on_show: Callable[[], None],
         on_login: Callable[[], None],
         on_logout: Callable[[], None],
+        on_toggle_auto_login: Callable[[], None],
+        get_auto_login: Callable[[], bool],
         on_quit: Callable[[], None],
         initial_state: ConnectionState = ConnectionState.NO_NETWORK,
     ) -> None:
         self._on_show = on_show
         self._on_login = on_login
         self._on_logout = on_logout
+        self._on_toggle_auto_login = on_toggle_auto_login
+        self._get_auto_login = get_auto_login
         self._on_quit = on_quit
 
         self._lock = threading.Lock()
@@ -82,6 +86,11 @@ class GsbTrayApp:
             pystray.MenuItem(self._status_text, None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Arayüzü Göster", self._handle_show, default=True),
+            pystray.MenuItem(
+                "Otomatik Giriş",
+                self._handle_toggle_auto_login,
+                checked=lambda _item: self._get_auto_login(),
+            ),
             pystray.MenuItem("Şimdi Giriş Yap", self._handle_login),
             pystray.MenuItem("Çıkış Yap", self._handle_logout),
             pystray.Menu.SEPARATOR,
@@ -93,6 +102,14 @@ class GsbTrayApp:
 
     def _handle_show(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
         self._on_show()
+
+    def _handle_toggle_auto_login(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+        self._on_toggle_auto_login()
+
+    def refresh_menu(self) -> None:
+        """Sistem tepsisi menü işaretlerini yeniler."""
+        if self._icon is not None:
+            self._icon.update_menu()
 
     def _handle_login(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
         self._run_async(self._on_login)

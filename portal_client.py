@@ -357,7 +357,7 @@ class GsbPortalClient:
             allow_redirects=True,
         )
 
-    def _wait_for_disconnect(self, max_wait_seconds: float = 8.0) -> ConnectionState:
+    def _wait_for_disconnect(self, max_wait_seconds: float = 10.0) -> ConnectionState:
         """Çıkış sonrası GSB güvenlik duvarının oturumu düşürmesini kısa süre bekler."""
         deadline = time.monotonic() + max_wait_seconds
         state = ConnectionState.ONLINE
@@ -367,6 +367,77 @@ class GsbPortalClient:
             if state != ConnectionState.ONLINE:
                 return state
         return state
+
+    def _run_end_session_sequence(
+        self,
+        credentials: Optional[Credentials],
+        force_reauth: bool,
+        emit: Callable[[str], None],
+    ) -> None:
+        """Portalda 'Oturumu Sonlandır' AJAX POST + /logout adımlarını çalıştırır."""
+        end_form: Optional[tuple[str, Dict[str, str]]] = None
+
+        if force_reauth and credentials is not None:
+            self.session.cookies.clear()
+            emit("Oturum yenilenip tekrar çıkış deneniyor...")
+            logger.info("Çıkış için yeni portal oturumu açılıyor (retry).")
+            auth_resp = self._authenticate_portal_session(credentials)
+            if auth_resp is not None:
+                end_form = self._extract_end_session_form(auth_resp.text, auth_resp.url)
+        else:
+            home_resp = self.session.get(
+                f"{PORTAL_BASE_URL}/",
+                timeout=self.timeout,
+                verify=self._verify_for_url(PORTAL_BASE_URL),
+                allow_redirects=True,
+            )
+            end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
+
+        if end_form is None and credentials is not None:
+            emit("Portal oturumu senkronize ediliyor...")
+            logger.info("Oturumu Sonlandır formu bulunamadı; portal oturumu yenileniyor.")
+            auth_resp = self._authenticate_portal_session(credentials)
+            if auth_resp is not None:
+                end_form = self._extract_end_session_form(auth_resp.text, auth_resp.url)
+                if end_form is None:
+                    home_resp = self.session.get(
+                        f"{PORTAL_BASE_URL}/",
+                        timeout=self.timeout,
+                        verify=self._verify_for_url(PORTAL_BASE_URL),
+                        allow_redirects=True,
+                    )
+                    end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
+
+        if end_form is not None:
+            action_url, ajax_payload = end_form
+            emit("Oturumu Sonlandır isteği gönderiliyor...")
+            logger.info("Oturumu Sonlandır AJAX POST gönderiliyor: %s", action_url)
+            ajax_resp = self.session.post(
+                action_url,
+                data=ajax_payload,
+                headers={
+                    "Accept": "application/xml, text/xml, */*; q=0.01",
+                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                    "Faces-Request": "partial/ajax",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Origin": PORTAL_BASE_URL,
+                    "Referer": f"{PORTAL_BASE_URL}/",
+                },
+                timeout=self.timeout,
+                verify=self._verify_for_url(action_url),
+                allow_redirects=True,
+            )
+            logger.info("Oturumu Sonlandır yanıtı: HTTP %s", ajax_resp.status_code)
+        else:
+            logger.warning("Oturumu Sonlandır formu sayfada bulunamadı; yalnızca /logout denenecek.")
+
+        emit("Web oturumu kapatılıyor...")
+        logout_resp = self._send_logout_request(DEFAULT_LOGOUT_URL)
+        logger.info(
+            "Web çıkış yanıtı: HTTP %s, son URL: %s",
+            logout_resp.status_code,
+            logout_resp.url,
+        )
 
     def logout(
         self,
@@ -381,65 +452,16 @@ class GsbPortalClient:
 
         emit("Portal oturumu kontrol ediliyor...")
         try:
-            home_resp = self.session.get(
-                f"{PORTAL_BASE_URL}/",
-                timeout=self.timeout,
-                verify=self._verify_for_url(PORTAL_BASE_URL),
-                allow_redirects=True,
-            )
-
-            end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
-
-            # Uygulama bu oturumla giriş yapmadıysa (tarayıcıdan girildiyse) önce web oturumu aç.
-            if end_form is None and credentials is not None:
-                emit("Portal oturumu senkronize ediliyor...")
-                logger.info("Oturumu Sonlandır formu bulunamadı; portal oturumu yenileniyor.")
-                auth_resp = self._authenticate_portal_session(credentials)
-                if auth_resp is not None:
-                    end_form = self._extract_end_session_form(auth_resp.text, auth_resp.url)
-                    if end_form is None:
-                        home_resp = self.session.get(
-                            f"{PORTAL_BASE_URL}/",
-                            timeout=self.timeout,
-                            verify=self._verify_for_url(PORTAL_BASE_URL),
-                            allow_redirects=True,
-                        )
-                        end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
-
-            if end_form is not None:
-                action_url, ajax_payload = end_form
-                emit("Oturumu Sonlandır isteği gönderiliyor...")
-                logger.info("Oturumu Sonlandır AJAX POST gönderiliyor: %s", action_url)
-                ajax_resp = self.session.post(
-                    action_url,
-                    data=ajax_payload,
-                    headers={
-                        "Accept": "application/xml, text/xml, */*; q=0.01",
-                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                        "Faces-Request": "partial/ajax",
-                        "X-Requested-With": "XMLHttpRequest",
-                        "Origin": PORTAL_BASE_URL,
-                        "Referer": f"{PORTAL_BASE_URL}/",
-                    },
-                    timeout=self.timeout,
-                    verify=self._verify_for_url(action_url),
-                    allow_redirects=True,
-                )
-                logger.info("Oturumu Sonlandır yanıtı: HTTP %s", ajax_resp.status_code)
-            else:
-                logger.warning("Oturumu Sonlandır formu sayfada bulunamadı; yalnızca /logout denenecek.")
-
-            # Web portal oturumunu da kapat
-            emit("Web oturumu kapatılıyor...")
-            logout_resp = self._send_logout_request(DEFAULT_LOGOUT_URL)
-            logger.info(
-                "Web çıkış yanıtı: HTTP %s, son URL: %s",
-                logout_resp.status_code,
-                logout_resp.url,
-            )
-
+            self._run_end_session_sequence(credentials, force_reauth=False, emit=emit)
             emit("Çıkış işleniyor, bağlantı kontrol ediliyor...")
-            after_state = self._wait_for_disconnect()
+            after_state = self._wait_for_disconnect(max_wait_seconds=6.0)
+
+            # İlk denemede eski/bayat oturum yüzünden kesilmediyse temiz oturum alıp tekrar dene.
+            if after_state == ConnectionState.ONLINE and credentials is not None:
+                self._run_end_session_sequence(credentials, force_reauth=True, emit=emit)
+                emit("Çıkış tekrar kontrol ediliyor...")
+                after_state = self._wait_for_disconnect(max_wait_seconds=10.0)
+
             self.session.cookies.clear()
 
             if after_state == ConnectionState.PORTAL_LOGIN_REQUIRED:

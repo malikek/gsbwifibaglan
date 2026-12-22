@@ -34,6 +34,7 @@ class AutoLoginController:
         self._action_lock = threading.Lock()
         self._credentials: Optional[Credentials] = initial_credentials
         self._consecutive_failures = 0
+        self._auto_login_enabled = False
         self._auto_login_paused = False
 
         initial_state = (
@@ -47,12 +48,16 @@ class AutoLoginController:
             on_save_credentials=self.save_user_credentials,
             on_login=self.manual_login,
             on_logout=self.logout,
+            on_toggle_auto_login=self.set_auto_login,
             on_quit=self.stop,
+            initial_auto_login=self._auto_login_enabled,
         )
         self.tray = GsbTrayApp(
             on_show=self.gui.show_window,
             on_login=lambda: self.manual_login(None, None),
             on_logout=self.logout,
+            on_toggle_auto_login=lambda: self.set_auto_login(not self._auto_login_enabled),
+            get_auto_login=lambda: self._auto_login_enabled,
             on_quit=self.stop,
             initial_state=initial_state,
         )
@@ -80,8 +85,28 @@ class AutoLoginController:
             self._credentials = Credentials(username=username, password=password)
             self._consecutive_failures = 0
 
-    def _attempt_login(self, notify: bool = False) -> None:
+    def set_auto_login(self, enabled: bool) -> None:
+        """Otomatik giriş özelliğini açıp kapatır."""
         with self._action_lock:
+            self._auto_login_enabled = enabled
+            if enabled:
+                self._auto_login_paused = False
+                self._consecutive_failures = 0
+        self.gui.set_auto_login_state(enabled)
+        status_msg = (
+            "Otomatik giriş açıldı. Oturum düşünce yeniden bağlanılacak."
+            if enabled
+            else "Otomatik giriş kapatıldı. Yalnızca elle bağlanılacak."
+        )
+        self.gui.set_info(status_msg)
+        self.gui.append_log(status_msg)
+        self.tray.refresh_menu()
+
+    def _attempt_login(self, notify: bool = False, is_auto: bool = False) -> None:
+        with self._action_lock:
+            if is_auto and (not self._auto_login_enabled or self._auto_login_paused):
+                return
+
             creds = self._credentials
             if creds is None:
                 self._update_both(
@@ -108,7 +133,11 @@ class AutoLoginController:
 
         self._consecutive_failures = 0
         self._auto_login_paused = False
-        threading.Thread(target=self._attempt_login, kwargs={"notify": True}, daemon=True).start()
+        threading.Thread(
+            target=self._attempt_login,
+            kwargs={"notify": True, "is_auto": False},
+            daemon=True,
+        ).start()
 
     def logout(self) -> None:
         """Aktif GSB Wi-Fi oturumunu sonlandırır ve otomatik girişi duraklatır."""
@@ -141,7 +170,12 @@ class AutoLoginController:
                 if self._auto_login_paused:
                     self._update_both(
                         ConnectionState.LOGGED_OUT,
-                        "Çıkış yapıldı. Otomatik giriş duraklatıldı (Bağlan ile yeniden açabilirsiniz).",
+                        "Çıkış yapıldı. Otomatik giriş duraklatıldı.",
+                    )
+                elif not self._auto_login_enabled:
+                    self._update_both(
+                        ConnectionState.PORTAL_LOGIN_REQUIRED,
+                        "Portal algılandı. Bağlanmak için 'Bağlan / Giriş Yap' butonuna basın.",
                     )
                 elif self._credentials is None:
                     self._update_both(
@@ -150,7 +184,7 @@ class AutoLoginController:
                     )
                 elif self._consecutive_failures < MAX_CONSECUTIVE_FAILURES_BEFORE_PAUSE:
                     self.gui.append_log("Captive portal algılandı. Otomatik giriş deneniyor...")
-                    self._attempt_login(notify=True)
+                    self._attempt_login(notify=True, is_auto=True)
                 else:
                     self._update_both(
                         ConnectionState.LOGIN_FAILED,

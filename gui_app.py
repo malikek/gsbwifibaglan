@@ -108,13 +108,16 @@ class GsbGuiApp:
         on_save_credentials: Callable[[str, str], None],
         on_login: Callable[[Optional[str], Optional[str]], None],
         on_logout: Callable[[], None],
+        on_toggle_auto_login: Callable[[bool], None],
         on_quit: Callable[[], None],
+        initial_auto_login: bool = False,
     ) -> None:
         _enable_dpi_awareness()
 
         self._on_save_credentials = on_save_credentials
         self._on_login = on_login
         self._on_logout = on_logout
+        self._on_toggle_auto_login = on_toggle_auto_login
         self._on_quit = on_quit
         self._has_saved_credentials = initial_credentials is not None
         self._window_icon_ref: Optional[ImageTk.PhotoImage] = None
@@ -126,7 +129,7 @@ class GsbGuiApp:
         self.root.protocol("WM_DELETE_WINDOW", self.hide_window)
 
         self._scale = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
-        self.root.geometry(f"{self._px(460)}x{self._px(610)}")
+        self.root.geometry(f"{self._px(460)}x{self._px(640)}")
 
         self._set_window_icon(
             ConnectionState.NO_NETWORK
@@ -141,6 +144,7 @@ class GsbGuiApp:
         )
         self._password_var = tk.StringVar(value="")
         self._show_password_var = tk.BooleanVar(value=False)
+        self._auto_login_var = tk.BooleanVar(value=initial_auto_login)
 
         self._build_ui()
         self._center_window()
@@ -332,6 +336,23 @@ class GsbGuiApp:
         )
         self._saved_hint_label.pack(side="right")
 
+        auto_row = tk.Frame(cred_inner, bg=_CARD_BG)
+        auto_row.pack(fill="x", pady=(self._px(6), 0))
+        tk.Checkbutton(
+            auto_row,
+            text="Otomatik giriş (oturum düşünce yeniden bağlan)",
+            variable=self._auto_login_var,
+            command=self._handle_auto_login_toggle,
+            bg=_CARD_BG,
+            activebackground=_CARD_BG,
+            fg=_TEXT_PRIMARY,
+            selectcolor=_CARD_BG,
+            font=("Segoe UI", 8, "bold"),
+            bd=0,
+            highlightthickness=0,
+            cursor="hand2",
+        ).pack(side="left")
+
         # Birincil işlem butonları
         btn_row = tk.Frame(container, bg=_BG)
         btn_row.pack(fill="x", pady=(0, self._px(8)))
@@ -457,6 +478,13 @@ class GsbGuiApp:
 
     def _toggle_password_visibility(self) -> None:
         self._password_entry.configure(show="" if self._show_password_var.get() else "•")
+
+    def _handle_auto_login_toggle(self) -> None:
+        self._on_toggle_auto_login(bool(self._auto_login_var.get()))
+
+    def set_auto_login_state(self, enabled: bool) -> None:
+        """Arayüzdeki otomatik giriş kutucuğunu günceller (thread-safe)."""
+        self._run_on_ui(lambda: self._auto_login_var.set(enabled))
 
     def _read_inputs(self) -> tuple[str, str]:
         return self._username_var.get().strip(), self._password_var.get()
