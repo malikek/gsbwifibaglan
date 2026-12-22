@@ -411,7 +411,11 @@ class GsbPortalClient:
         if end_form is not None:
             action_url, ajax_payload = end_form
             emit("Oturumu Sonlandır isteği gönderiliyor...")
-            logger.info("Oturumu Sonlandır AJAX POST gönderiliyor: %s", action_url)
+            logger.info(
+                "Oturumu Sonlandır AJAX POST gönderiliyor: %s (source=%s)",
+                action_url,
+                ajax_payload.get("javax.faces.source"),
+            )
             ajax_resp = self.session.post(
                 action_url,
                 data=ajax_payload,
@@ -428,6 +432,19 @@ class GsbPortalClient:
                 allow_redirects=True,
             )
             logger.info("Oturumu Sonlandır yanıtı: HTTP %s", ajax_resp.status_code)
+
+            # PrimeFaces partial-response içinde redirect varsa onu takip et.
+            if "<redirect" in ajax_resp.text:
+                ajax_soup = BeautifulSoup(ajax_resp.text, "html.parser")
+                redir = ajax_soup.find("redirect")
+                if redir is not None and redir.get("url"):
+                    redir_url = urljoin(action_url, str(redir.get("url")))
+                    logger.info("PrimeFaces yönlendirmesi takip ediliyor: %s", redir_url)
+                    self._send_logout_request(redir_url)
+                    return
+
+            # AJAX isteğinin sunucuda işlenmesi için kısa bir bekleme
+            time.sleep(1.5)
         else:
             logger.warning("Oturumu Sonlandır formu sayfada bulunamadı; yalnızca /logout denenecek.")
 
