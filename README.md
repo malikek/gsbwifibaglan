@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="GSB Wi-Fi Oto-Giriş" width="100%">
+</p>
+
 # GSB Wi-Fi Oto-Giriş (Windows 10 / 11)
 
 Windows 10 / 11 (64-bit) için geliştirilmiş, tarayıcı açmadan **GSB Wi-Fi (`wifi.gsb.gov.tr`)** captive portalına otomatik oturum açan ve tek tıkla oturumu sonlandırabilen sade masaüstü + sistem tepsisi (system tray) uygulaması.
@@ -59,6 +63,8 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
 ├── credentials.py       # Windows Credential Manager (keyring) yönetimi
 ├── build_exe.ps1        # PyInstaller tek dosya .exe derleme scripti
 ├── requirements.txt     # Python bağımlılıkları
+├── assets/
+│   └── banner.svg       # GitHub README kapak görseli
 ├── .gitignore           # Git hariç tutma kuralları
 ├── LICENSE              # MIT Lisansı
 └── README.md            # Proje dokümantasyonu

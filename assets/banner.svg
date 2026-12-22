@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="GSB Wi-Fi Oto-Giriş">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3f6fb"/>
+      <stop offset="55%" stop-color="#eef3fb"/>
+      <stop offset="100%" stop-color="#e2ebf8"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.2" cy="0.2" r="0.55">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowGreen" cx="0.82" cy="0.78" r="0.5">
+      <stop offset="0%" stop-color="#16a34a" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#16a34a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="iconGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="btnBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="iconShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#15803d" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="520" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="520" rx="24" fill="url(#glowBlue)"/>
+  <rect width="1200" height="520" rx="24" fill="url(#glowGreen)"/>
+  <rect x="0.5" y="0.5" width="1199" height="519" rx="23.5" fill="none" stroke="#dce3ec"/>
+
+  <!-- Subtle grid dots -->
+  <g fill="#94a3b8" opacity="0.16">
+    <circle cx="80" cy="70" r="2"/><circle cx="120" cy="70" r="2"/><circle cx="160" cy="70" r="2"/>
+    <circle cx="80" cy="110" r="2"/><circle cx="120" cy="110" r="2"/><circle cx="160" cy="110" r="2"/>
+    <circle cx="1040" cy="430" r="2"/><circle cx="1080" cy="430" r="2"/><circle cx="1120" cy="430" r="2"/>
+    <circle cx="1040" cy="470" r="2"/><circle cx="1080" cy="470" r="2"/><circle cx="1120" cy="470" r="2"/>
+  </g>
+
+  <!-- Left Content -->
+  <g transform="translate(76, 108)">
+    <!-- App Icon -->
+    <g filter="url(#iconShadow)">
+      <rect x="0" y="0" width="76" height="76" rx="20" fill="url(#iconGrad)"/>
+      <path d="M19 36 C30 25, 46 25, 57 36" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M26 44 C33 37, 43 37, 50 44" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+      <circle cx="38" cy="54" r="4.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Main Title -->
+    <text x="0" y="132" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="48" font-weight="700" fill="#0f172a" letter-spacing="-0.8">
+      GSB Wi-Fi Oto-Giriş
+    </text>
+
+    <!-- Subtitle -->
+    <text x="0" y="170" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="20" font-weight="400" fill="#475569">
+      Windows 10 / 11 • Otomatik Oturum Yöneticisi
+    </text>
+
+    <!-- Short description -->
+    <text x="0" y="210" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" fill="#64748b">
+      Tarayıcı açmadan wifi.gsb.gov.tr oturumunu otomatik yeniler,
+    </text>
+    <text x="0" y="234" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" fill="#64748b">
+      tek tıkla bağlantıyı sonlandırır ve sistem tepsisinde çalışır.
+    </text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(0, 268)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="600">
+      <rect x="0" y="0" width="142" height="36" rx="18" fill="#dbeafe" stroke="#bfdbfe"/>
+      <text x="71" y="23" text-anchor="middle" fill="#1d4ed8">Otomatik Giriş</text>
+
+      <rect x="154" y="0" width="136" height="36" rx="18" fill="#dcfce7" stroke="#bbf7d0"/>
+      <text x="222" y="23" text-anchor="middle" fill="#15803d">Sistem Tepsisi</text>
+
+      <rect x="302" y="0" width="132" height="36" rx="18" fill="#f1f5f9" stroke="#cbd5e1"/>
+      <text x="368" y="23" text-anchor="middle" fill="#334155">Güvenli Kasa</text>
+    </g>
+  </g>
+
+  <!-- Right Floating App Window Mockup -->
+  <g transform="translate(692, 62)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="432" height="396" rx="16" fill="#f8fafc" stroke="#dce3ec"/>
+
+    <!-- Titlebar -->
+    <rect x="0" y="0" width="432" height="40" rx="16" fill="#ffffff"/>
+    <rect x="0" y="24" width="432" height="16" fill="#ffffff"/>
+    <line x1="0" y1="40" x2="432" y2="40" stroke="#e2e8f0"/>
+    <circle cx="22" cy="20" r="8" fill="#16a34a"/>
+    <text x="38" y="24" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">GSB Wi-Fi Oto-Giriş</text>
+    <g stroke="#64748b" stroke-width="1.4" stroke-linecap="round">
+      <line x1="362" y1="20" x2="372" y2="20"/>
+      <rect x="384" y="15" width="10" height="10" fill="none"/>
+      <line x1="408" y1="15" x2="418" y2="25"/>
+      <line x1="418" y1="15" x2="408" y2="25"/>
+    </g>
+
+    <!-- Header Row -->
+    <text x="24" y="76" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18" font-weight="700" fill="#0f172a">GSB Wi-Fi</text>
+    <rect x="284" y="54" width="124" height="30" rx="15" fill="#dcfce7" stroke="#86efac"/>
+    <circle cx="302" cy="69" r="4.5" fill="#15803d"/>
+    <text x="314" y="74" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#15803d">İnternet Aktif</text>
+
+    <!-- Info Banner -->
+    <rect x="24" y="96" width="384" height="36" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="38" y="119" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" fill="#1e3a8a">İnternet bağlantısı aktif. Arka planda izleniyor.</text>
+
+    <!-- Credentials Card -->
+    <rect x="24" y="146" width="384" height="128" rx="10" fill="#ffffff" stroke="#dce3ec"/>
+    <text x="40" y="170" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#0f172a">Hesap Bilgileri</text>
+
+    <text x="40" y="191" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" fill="#475569">Kullanıcı Adı (T.C. Kimlik No)</text>
+    <rect x="40" y="197" width="352" height="26" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+    <rect x="52" y="207" width="110" height="6" rx="3" fill="#94a3b8"/>
+
+    <text x="40" y="239" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" fill="#475569">Şifre</text>
+    <rect x="40" y="245" width="352" height="20" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+    <g fill="#64748b">
+      <circle cx="54" cy="255" r="2.6"/><circle cx="64" cy="255" r="2.6"/><circle cx="74" cy="255" r="2.6"/>
+      <circle cx="84" cy="255" r="2.6"/><circle cx="94" cy="255" r="2.6"/><circle cx="104" cy="255" r="2.6"/>
+      <circle cx="114" cy="255" r="2.6"/><circle cx="124" cy="255" r="2.6"/>
+    </g>
+
+    <!-- Action Buttons -->
+    <rect x="24" y="290" width="186" height="38" rx="8" fill="url(#btnBlue)"/>
+    <text x="117" y="314" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff">Bağlan / Giriş Yap</text>
+
+    <rect x="222" y="290" width="186" height="38" rx="8" fill="#fff1f2" stroke="#fecdd3"/>
+    <text x="315" y="314" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#be123c">Çıkış Yap</text>
+
+    <!-- Mini Log Box -->
+    <rect x="24" y="342" width="384" height="38" rx="8" fill="#ffffff" stroke="#dce3ec"/>
+    <text x="38" y="365" font-family="Consolas, Segoe UI, monospace" font-size="10.5" fill="#64748b">[03:30:12] Oturum başarıyla açıldı.</text>
+  </g>
+</svg>
