@@ -2,54 +2,51 @@
 
 Windows 11 için geliştirilmiş, tarayıcı açmadan **GSB Wi-Fi (`wifi.gsb.gov.tr`)** captive portalına otomatik oturum açan ve tek tıkla oturumu sonlandırabilen sade masaüstü + sistem tepsisi (system tray) uygulaması.
 
+## Hızlı Kullanım (Kurulum Gerektirmez)
+
+Python veya herhangi bir sanal ortam kurmanıza gerek yoktur:
+
+1. [**Releases**](https://github.com/malikek/gsbwifibaglan/releases) sayfasından en güncel **`GSB-WiFi-OtoGiris.exe`** dosyasını indirin.
+2. Dosyaya çift tıklayarak uygulamayı açın.
+3. Kullanıcı adınızı (T.C. kimlik no) ve GSB Wi-Fi şifrenizi girip **`Bağlan / Giriş Yap`** butonuna basın.
+4. Pencereyi `X` ile kapatsanız bile uygulama saatin yanındaki **sistem tepsisinde** çalışmaya devam eder ve oturum düştüğünde otomatik yeniden giriş yapar.
+
+> **Windows açılışında otomatik başlatma:** İndirdiğiniz `GSB-WiFi-OtoGiris.exe` dosyasının kısayolunu `Win + R` → `shell:startup` klasörüne ekleyebilirsiniz.
+
 ## Özellikler
 
 - **Tarayıcı açmadan otomatik giriş:** İnternet bağlantısını periyodik olarak (`30 sn`) kontrol eder, captive portal algılandığında kayıtlı bilgilerle otomatik oturum açar.
-- **Tek tıkla oturum sonlandırma:** Portal üzerindeki PrimeFaces **`Oturumu Sonlandır`** isteğini ve web çıkışını (`/logout`) doğrudan göndererek bağlantıyı güvenli şekilde keser ve otomatik girişi duraklatır.
-- **Konsolsuz sade arayüz (`tkinter`):**
+- **Tek tıkla oturum sonlandırma:** Portal üzerindeki **`Oturumu Sonlandır`** ve `/logout` isteklerini doğrudan göndererek bağlantıyı güvenli şekilde keser ve otomatik girişi duraklatır.
+- **Sade masaüstü arayüzü:**
   - Canlı bağlantı durumu rozeti (`İnternet Aktif`, `Giriş Gerekli`, `Giriş Başarısız`, `Çıkış Yapıldı`, `Ağ Yok`)
   - Anlık bilgi şeridi ve zaman damgalı **Bilgi Mesajları** akışı
   - Şifre göster/gizle destekli hesap bilgileri yönetimi
-- **Sistem tepsisi (`pystray`):** Pencere kapatıldığında (`X`) uygulama kapanmaz, saatin yanına gizlenerek arka planda çalışmaya devam eder.
-- **Güvenli kimlik saklama:** Kullanıcı adı ve şifre hiçbir zaman düz metin dosyalarına yazılmaz veya loglanmaz; **Windows Credential Manager** (`keyring`) üzerinde saklanır.
+- **Sistem tepsisi desteği:** Arka planda sessizce çalışır; sağ tık menüsünden arayüze, giriş/çıkış işlemlerine ve kapatmaya erişilir.
+- **Güvenli kimlik saklama:** Kullanıcı adı ve şifre hiçbir zaman düz metin dosyalarına yazılmaz veya loglanmaz; **Windows Credential Manager** üzerinde saklanır.
 - **Hata koruması:** Art arda 3 başarısız girişten sonra hesap kilitlemeyi önlemek için otomatik denemeyi duraklatır.
 
-## Gereksinimler
+## Güvenlik Notu
 
-- Windows 10 / 11
-- Python 3.11+
+- Kimlik bilgileri yalnızca yerel cihazdaki **Windows Credential Manager** kasasında tutulur.
+- Oturum çerezleri (`JSESSIONID` vb.) bellekte geçici olarak yönetilir, diske kaydedilmez.
+- SSL doğrulama istisnası (`verify=False`) yalnızca `wifi.gsb.gov.tr` portal alan adı için uygulanır.
 
-## Kurulum ve Çalıştırma
+## Geliştiriciler İçin (Kaynak Koddan Çalıştırma / `.exe` Derleme)
+
+Kaynak kod üzerinde değişiklik yapmak veya `.exe` dosyasını kendiniz derlemek isterseniz (Python 3.11+):
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
-```
-
-Konsol penceresi olmadan başlatmak için:
-
-```powershell
-pythonw main.py
-```
-
-Geliştirme / hata ayıklama sırasında terminal loglarını görmek için:
-
-```powershell
 python main.py
 ```
 
-## Tek Dosya `.exe` Derleme
-
-Sanal ortam aktifken:
+Tek dosya `.exe` üretmek için:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
 ```
-
-Derleme tamamlandığında konsolsuz, ikonlu tek dosya uygulama `dist\GSB-WiFi-OtoGiris.exe` konumunda oluşturulur.
-
-> **İpucu:** Windows açılışında otomatik başlaması için `.exe` dosyasının kısayolunu `Win + R` → `shell:startup` klasörüne ekleyebilirsiniz.
 
 ## Proje Yapısı
 
@@ -66,12 +63,6 @@ Derleme tamamlandığında konsolsuz, ikonlu tek dosya uygulama `dist\GSB-WiFi-O
 ├── LICENSE              # MIT Lisansı
 └── README.md            # Proje dokümantasyonu
 ```
-
-## Güvenlik Notu
-
-- Kimlik bilgileri yalnızca yerel cihazdaki **Windows Credential Manager** kasasında tutulur.
-- Oturum çerezleri (`JSESSIONID` vb.) bellekte geçici olarak yönetilir, diske kaydedilmez.
-- SSL doğrulama istisnası (`verify=False`) yalnızca `wifi.gsb.gov.tr` portal alan adı için uygulanır.
 
 ## Lisans
 
