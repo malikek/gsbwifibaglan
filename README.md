@@ -72,6 +72,12 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
 └── README.md            # Proje dokümantasyonu
 ```
 
+## Code Signing
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(başvuru / onay sürecinde)*.
+
+Ayrıntılar ve gizlilik politikası için [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) dosyasını inceleyebilirsiniz.
+
 ## Lisans
 
 Bu proje [MIT Lisansı](LICENSE) ile lisanslanmıştır.
