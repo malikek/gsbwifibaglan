@@ -1,27 +1,106 @@
-"""GSB Wi-Fi Otonom Giriş Uygulaması — Sade Tkinter arayüzü."""
+"""GSB Wi-Fi Otonom Giriş Uygulaması — Modern, DPI-uyumlu Tkinter arayüzü."""
 
 from __future__ import annotations
 
+import ctypes
 from datetime import datetime
+import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Callable, Optional
 
+from PIL import ImageTk
+
 from credentials import Credentials
 from portal_client import ConnectionState
+from tray_app import create_status_icon
 
-_STATE_BADGE_COLORS: dict[ConnectionState, tuple[str, str]] = {
-    ConnectionState.ONLINE: ("#16a34a", "#dcfce7"),
-    ConnectionState.PORTAL_LOGIN_REQUIRED: ("#ca8a04", "#fef9c3"),
-    ConnectionState.LOGIN_FAILED: ("#dc2626", "#fee2e2"),
-    ConnectionState.NO_NETWORK: ("#475569", "#e2e8f0"),
-    ConnectionState.LOGGED_OUT: ("#ea580c", "#ffedd5"),
-    ConnectionState.NO_CREDENTIALS: ("#7c3aed", "#ede9fe"),
+# Durum rozeti renkleri: (yazı/nokta rengi, arka plan rengi, kenarlık rengi)
+_STATE_BADGE_COLORS: dict[ConnectionState, tuple[str, str, str]] = {
+    ConnectionState.ONLINE: ("#15803d", "#dcfce7", "#86efac"),
+    ConnectionState.PORTAL_LOGIN_REQUIRED: ("#a16207", "#fef9c3", "#fde047"),
+    ConnectionState.LOGIN_FAILED: ("#b91c1c", "#fee2e2", "#fca5a5"),
+    ConnectionState.NO_NETWORK: ("#475569", "#f1f5f9", "#cbd5e1"),
+    ConnectionState.LOGGED_OUT: ("#c2410c", "#ffedd5", "#fdba74"),
+    ConnectionState.NO_CREDENTIALS: ("#6d28d9", "#ede9fe", "#c4b5fd"),
 }
+
+_BG = "#f3f6fb"
+_CARD_BG = "#ffffff"
+_BORDER = "#dce3ec"
+_TEXT_PRIMARY = "#0f172a"
+_TEXT_SECONDARY = "#475569"
+_TEXT_MUTED = "#64748b"
+_PRIMARY = "#2563eb"
+_PRIMARY_HOVER = "#1d4ed8"
+_PRIMARY_ACTIVE = "#1e40af"
+_DANGER_BG = "#fff1f2"
+_DANGER_FG = "#be123c"
+_DANGER_HOVER = "#ffe4e6"
+_DANGER_BORDER = "#fecdd3"
+_NEUTRAL_BG = "#f8fafc"
+_NEUTRAL_HOVER = "#e2e8f0"
+
+
+def _enable_dpi_awareness() -> None:
+    """Windows üzerinde bulanık yazı sorununu önlemek için DPI farkındalığını açar."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+class _ModernButton(tk.Label):
+    """Düz, keskin ve modern görünümlü hover destekli buton bileşeni."""
+
+    def __init__(
+        self,
+        parent: tk.Widget,
+        text: str,
+        command: Callable[[], None],
+        bg: str,
+        fg: str,
+        hover_bg: str,
+        active_bg: Optional[str] = None,
+        border_color: Optional[str] = None,
+        font: tuple[str, int] | tuple[str, int, str] = ("Segoe UI", 9, "bold"),
+        pady: int = 8,
+    ) -> None:
+        self._command = command
+        self._bg = bg
+        self._hover_bg = hover_bg
+        self._active_bg = active_bg or hover_bg
+        super().__init__(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            font=font,
+            cursor="hand2",
+            pady=pady,
+            highlightthickness=1 if border_color else 0,
+            highlightbackground=border_color or bg,
+            highlightcolor=border_color or bg,
+        )
+        self.bind("<Enter>", lambda _e: self.configure(bg=self._hover_bg))
+        self.bind("<Leave>", lambda _e: self.configure(bg=self._bg))
+        self.bind("<ButtonPress-1>", lambda _e: self.configure(bg=self._active_bg))
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    def _on_release(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        inside = 0 <= event.x <= self.winfo_width() and 0 <= event.y <= self.winfo_height()
+        self.configure(bg=self._hover_bg if inside else self._bg)
+        if inside:
+            self._command()
 
 
 class GsbGuiApp:
-    """Kullanıcı dostu, konsol gerektirmeyen GSB Wi-Fi masaüstü arayüzü."""
+    """Kullanıcı dostu, keskin (DPI-uyumlu) ve sade GSB Wi-Fi masaüstü arayüzü."""
 
     def __init__(
         self,
@@ -31,20 +110,31 @@ class GsbGuiApp:
         on_logout: Callable[[], None],
         on_quit: Callable[[], None],
     ) -> None:
+        _enable_dpi_awareness()
+
         self._on_save_credentials = on_save_credentials
         self._on_login = on_login
         self._on_logout = on_logout
         self._on_quit = on_quit
         self._has_saved_credentials = initial_credentials is not None
+        self._window_icon_ref: Optional[ImageTk.PhotoImage] = None
 
         self.root = tk.Tk()
         self.root.title("GSB Wi-Fi Oto-Giriş")
-        self.root.geometry("440x560")
+        self.root.configure(bg=_BG)
         self.root.resizable(False, False)
-        self.root.configure(bg="#f8fafc")
         self.root.protocol("WM_DELETE_WINDOW", self.hide_window)
 
-        self._status_var = tk.StringVar(value="Başlatılıyor...")
+        self._scale = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
+        self.root.geometry(f"{self._px(460)}x{self._px(610)}")
+
+        self._set_window_icon(
+            ConnectionState.NO_NETWORK
+            if initial_credentials is not None
+            else ConnectionState.NO_CREDENTIALS
+        )
+
+        self._status_var = tk.StringVar(value="● Başlatılıyor")
         self._info_var = tk.StringVar(value="Uygulama hazırlanıyor...")
         self._username_var = tk.StringVar(
             value=initial_credentials.username if initial_credentials else ""
@@ -52,12 +142,14 @@ class GsbGuiApp:
         self._password_var = tk.StringVar(value="")
         self._show_password_var = tk.BooleanVar(value=False)
 
-        self._configure_styles()
         self._build_ui()
         self._center_window()
 
         if initial_credentials is not None:
-            self.set_state(ConnectionState.NO_NETWORK, "Kayıtlı bilgiler yüklendi. Bağlantı kontrol ediliyor...")
+            self.set_state(
+                ConnectionState.NO_NETWORK,
+                "Kayıtlı bilgiler yüklendi. Bağlantı kontrol ediliyor...",
+            )
             self.append_log("Kayıtlı kimlik bilgileri Windows Credential Manager'dan alındı.")
         else:
             self.set_state(
@@ -66,83 +158,89 @@ class GsbGuiApp:
             )
             self.append_log("Kayıtlı bilgi bulunamadı. Lütfen bilgilerinizi girin.")
 
-    def _configure_styles(self) -> None:
-        style = ttk.Style(self.root)
+    def _px(self, value: int) -> int:
+        """DPI ölçeğine göre piksel boyutu hesaplar."""
+        return max(1, round(value * self._scale))
+
+    def _set_window_icon(self, state: ConnectionState) -> None:
+        """Varsayılan Tk ikonu yerine Wi-Fi durum ikonunu pencereye uygular."""
         try:
-            style.theme_use("vista")
-        except tk.TclError:
+            pil_icon = create_status_icon(state, size=64)
+            photo = ImageTk.PhotoImage(pil_icon)
+            self.root.iconphoto(True, photo)
+            self._window_icon_ref = photo
+        except Exception:
             pass
 
-        style.configure("Card.TFrame", background="#ffffff")
-        style.configure("Bg.TFrame", background="#f8fafc")
-        style.configure(
-            "Title.TLabel",
-            background="#f8fafc",
-            foreground="#0f172a",
-            font=("Segoe UI", 15, "bold"),
+    def _make_entry(
+        self,
+        parent: tk.Widget,
+        variable: tk.StringVar,
+        show: str = "",
+    ) -> tk.Frame:
+        """Modern kenarlıklı ve odak (focus) vurgulu giriş kutusu."""
+        wrapper = tk.Frame(
+            parent,
+            bg=_CARD_BG,
+            highlightbackground=_BORDER,
+            highlightcolor=_PRIMARY,
+            highlightthickness=1,
         )
-        style.configure(
-            "Subtitle.TLabel",
-            background="#f8fafc",
-            foreground="#64748b",
-            font=("Segoe UI", 9),
+        entry = tk.Entry(
+            wrapper,
+            textvariable=variable,
+            show=show,
+            font=("Segoe UI", 10),
+            bg=_CARD_BG,
+            fg=_TEXT_PRIMARY,
+            insertbackground=_PRIMARY,
+            relief="flat",
+            bd=0,
         )
-        style.configure(
-            "CardTitle.TLabel",
-            background="#ffffff",
-            foreground="#0f172a",
-            font=("Segoe UI", 10, "bold"),
-        )
-        style.configure(
-            "Field.TLabel",
-            background="#ffffff",
-            foreground="#334155",
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "Hint.TLabel",
-            background="#ffffff",
-            foreground="#64748b",
-            font=("Segoe UI", 8),
-        )
-        style.configure(
-            "Action.TButton",
-            font=("Segoe UI", 9, "bold"),
-            padding=(10, 7),
-        )
-        style.configure(
-            "Secondary.TButton",
-            font=("Segoe UI", 9),
-            padding=(10, 7),
-        )
+        entry.pack(fill="x", padx=self._px(10), pady=self._px(7))
+        entry.bind("<FocusIn>", lambda _e: wrapper.configure(highlightbackground=_PRIMARY))
+        entry.bind("<FocusOut>", lambda _e: wrapper.configure(highlightbackground=_BORDER))
+        wrapper._entry = entry  # type: ignore[attr-defined]
+        return wrapper
 
     def _build_ui(self) -> None:
-        container = ttk.Frame(self.root, style="Bg.TFrame", padding=18)
-        container.pack(fill="both", expand=True)
+        pad = self._px(20)
+        container = tk.Frame(self.root, bg=_BG)
+        container.pack(fill="both", expand=True, padx=pad, pady=(self._px(18), self._px(14)))
 
         # Üst başlık ve durum rozeti
-        header = ttk.Frame(container, style="Bg.TFrame")
-        header.pack(fill="x", pady=(0, 12))
+        header = tk.Frame(container, bg=_BG)
+        header.pack(fill="x", pady=(0, self._px(14)))
 
-        title_box = ttk.Frame(header, style="Bg.TFrame")
+        title_box = tk.Frame(header, bg=_BG)
         title_box.pack(side="left", fill="x", expand=True)
-        ttk.Label(title_box, text="GSB Wi-Fi Oto-Giriş", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(
+        tk.Label(
+            title_box,
+            text="GSB Wi-Fi Oto-Giriş",
+            font=("Segoe UI", 16, "bold"),
+            bg=_BG,
+            fg=_TEXT_PRIMARY,
+        ).pack(anchor="w")
+        tk.Label(
             title_box,
             text="wifi.gsb.gov.tr otomatik oturum yöneticisi",
-            style="Subtitle.TLabel",
-        ).pack(anchor="w")
+            font=("Segoe UI", 9),
+            bg=_BG,
+            fg=_TEXT_MUTED,
+        ).pack(anchor="w", pady=(self._px(2), 0))
 
         self._status_badge = tk.Label(
             header,
             textvariable=self._status_var,
             font=("Segoe UI", 9, "bold"),
-            bg="#e2e8f0",
+            bg="#f1f5f9",
             fg="#475569",
-            padx=10,
-            pady=5,
+            padx=self._px(12),
+            pady=self._px(5),
+            highlightthickness=1,
+            highlightbackground="#cbd5e1",
         )
-        self._status_badge.pack(side="right", anchor="n", pady=4)
+        self._status_badge.pack(side="right", anchor="n", pady=self._px(4))
 
         # Canlı bilgi şeridi
         self._info_frame = tk.Frame(
@@ -150,10 +248,8 @@ class GsbGuiApp:
             bg="#eff6ff",
             highlightbackground="#bfdbfe",
             highlightthickness=1,
-            padx=12,
-            pady=9,
         )
-        self._info_frame.pack(fill="x", pady=(0, 12))
+        self._info_frame.pack(fill="x", pady=(0, self._px(14)))
         self._info_label = tk.Label(
             self._info_frame,
             textvariable=self._info_var,
@@ -162,140 +258,194 @@ class GsbGuiApp:
             fg="#1e3a8a",
             anchor="w",
             justify="left",
-            wraplength=375,
+            wraplength=self._px(390),
+            padx=self._px(12),
+            pady=self._px(9),
         )
         self._info_label.pack(fill="x")
 
-        # Kimlik bilgileri kartı
+        # Hesap bilgileri kartı
         cred_card = tk.Frame(
             container,
-            bg="#ffffff",
-            highlightbackground="#e2e8f0",
+            bg=_CARD_BG,
+            highlightbackground=_BORDER,
             highlightthickness=1,
-            padx=14,
-            pady=12,
         )
-        cred_card.pack(fill="x", pady=(0, 12))
+        cred_card.pack(fill="x", pady=(0, self._px(14)))
 
-        ttk.Label(cred_card, text="Hesap Bilgileri", style="CardTitle.TLabel").pack(
-            anchor="w", pady=(0, 8)
-        )
+        cred_inner = tk.Frame(cred_card, bg=_CARD_BG)
+        cred_inner.pack(fill="x", padx=self._px(16), pady=self._px(14))
 
-        ttk.Label(cred_card, text="Kullanıcı Adı (T.C. Kimlik No)", style="Field.TLabel").pack(
-            anchor="w"
-        )
-        self._username_entry = ttk.Entry(
-            cred_card,
-            textvariable=self._username_var,
-            font=("Segoe UI", 10),
-        )
-        self._username_entry.pack(fill="x", pady=(3, 8))
+        tk.Label(
+            cred_inner,
+            text="Hesap Bilgileri",
+            font=("Segoe UI", 10, "bold"),
+            bg=_CARD_BG,
+            fg=_TEXT_PRIMARY,
+        ).pack(anchor="w", pady=(0, self._px(10)))
 
-        ttk.Label(cred_card, text="Şifre", style="Field.TLabel").pack(anchor="w")
-        self._password_entry = ttk.Entry(
-            cred_card,
-            textvariable=self._password_var,
-            show="*",
-            font=("Segoe UI", 10),
-        )
-        self._password_entry.pack(fill="x", pady=(3, 4))
+        tk.Label(
+            cred_inner,
+            text="Kullanıcı Adı (T.C. Kimlik No)",
+            font=("Segoe UI", 9),
+            bg=_CARD_BG,
+            fg=_TEXT_SECONDARY,
+        ).pack(anchor="w")
+        username_box = self._make_entry(cred_inner, self._username_var)
+        username_box.pack(fill="x", pady=(self._px(4), self._px(10)))
 
-        options_row = ttk.Frame(cred_card, style="Card.TFrame")
-        options_row.pack(fill="x", pady=(0, 6))
+        tk.Label(
+            cred_inner,
+            text="Şifre",
+            font=("Segoe UI", 9),
+            bg=_CARD_BG,
+            fg=_TEXT_SECONDARY,
+        ).pack(anchor="w")
+        password_box = self._make_entry(cred_inner, self._password_var, show="•")
+        self._password_entry: tk.Entry = password_box._entry  # type: ignore[attr-defined]
+        password_box.pack(fill="x", pady=(self._px(4), self._px(6)))
 
-        show_cb = tk.Checkbutton(
+        options_row = tk.Frame(cred_inner, bg=_CARD_BG)
+        options_row.pack(fill="x")
+
+        tk.Checkbutton(
             options_row,
             text="Şifreyi göster",
             variable=self._show_password_var,
             command=self._toggle_password_visibility,
-            bg="#ffffff",
-            activebackground="#ffffff",
-            fg="#334155",
+            bg=_CARD_BG,
+            activebackground=_CARD_BG,
+            fg=_TEXT_SECONDARY,
+            selectcolor=_CARD_BG,
             font=("Segoe UI", 8),
-        )
-        show_cb.pack(side="left")
+            bd=0,
+            highlightthickness=0,
+            cursor="hand2",
+        ).pack(side="left")
 
-        self._saved_hint_label = ttk.Label(
+        self._saved_hint_label = tk.Label(
             options_row,
             text="Şifre kayıtlı (değiştirmek için yazın)" if self._has_saved_credentials else "",
-            style="Hint.TLabel",
+            font=("Segoe UI", 8),
+            bg=_CARD_BG,
+            fg=_TEXT_MUTED,
         )
         self._saved_hint_label.pack(side="right")
 
-        # İşlem butonları
-        buttons_frame = ttk.Frame(container, style="Bg.TFrame")
-        buttons_frame.pack(fill="x", pady=(0, 12))
+        # Birincil işlem butonları
+        btn_row = tk.Frame(container, bg=_BG)
+        btn_row.pack(fill="x", pady=(0, self._px(8)))
+        btn_row.columnconfigure(0, weight=1, uniform="btns")
+        btn_row.columnconfigure(1, weight=1, uniform="btns")
 
-        self._login_button = ttk.Button(
-            buttons_frame,
+        _ModernButton(
+            btn_row,
             text="Bağlan / Giriş Yap",
-            style="Action.TButton",
             command=self._handle_login_click,
-        )
-        self._login_button.pack(side="left", fill="x", expand=True, padx=(0, 6))
+            bg=_PRIMARY,
+            fg="#ffffff",
+            hover_bg=_PRIMARY_HOVER,
+            active_bg=_PRIMARY_ACTIVE,
+            font=("Segoe UI", 9, "bold"),
+            pady=self._px(9),
+        ).grid(row=0, column=0, sticky="ew", padx=(0, self._px(5)))
 
-        self._logout_button = ttk.Button(
-            buttons_frame,
+        _ModernButton(
+            btn_row,
             text="Çıkış Yap",
-            style="Secondary.TButton",
             command=self._handle_logout_click,
-        )
-        self._logout_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            bg=_DANGER_BG,
+            fg=_DANGER_FG,
+            hover_bg=_DANGER_HOVER,
+            border_color=_DANGER_BORDER,
+            font=("Segoe UI", 9, "bold"),
+            pady=self._px(8),
+        ).grid(row=0, column=1, sticky="ew", padx=(self._px(5), 0))
 
-        # Kaydet ve kapat satırı
-        secondary_row = ttk.Frame(container, style="Bg.TFrame")
-        secondary_row.pack(fill="x", pady=(0, 12))
+        # İkincil butonlar
+        sec_row = tk.Frame(container, bg=_BG)
+        sec_row.pack(fill="x", pady=(0, self._px(14)))
+        sec_row.columnconfigure(0, weight=1, uniform="btns")
+        sec_row.columnconfigure(1, weight=1, uniform="btns")
 
-        self._save_button = ttk.Button(
-            secondary_row,
+        _ModernButton(
+            sec_row,
             text="Bilgileri Kaydet",
-            style="Secondary.TButton",
             command=self._handle_save_click,
-        )
-        self._save_button.pack(side="left", fill="x", expand=True, padx=(0, 6))
+            bg=_CARD_BG,
+            fg=_TEXT_PRIMARY,
+            hover_bg=_NEUTRAL_HOVER,
+            border_color=_BORDER,
+            font=("Segoe UI", 9),
+            pady=self._px(7),
+        ).grid(row=0, column=0, sticky="ew", padx=(0, self._px(5)))
 
-        self._quit_button = ttk.Button(
-            secondary_row,
+        _ModernButton(
+            sec_row,
             text="Uygulamadan Çık",
-            style="Secondary.TButton",
             command=self._handle_quit_click,
-        )
-        self._quit_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            bg=_CARD_BG,
+            fg=_TEXT_SECONDARY,
+            hover_bg=_NEUTRAL_HOVER,
+            border_color=_BORDER,
+            font=("Segoe UI", 9),
+            pady=self._px(7),
+        ).grid(row=0, column=1, sticky="ew", padx=(self._px(5), 0))
 
-        # Bilgi / Olay akışı kutusu
+        # Bilgi mesajları kartı
         log_card = tk.Frame(
             container,
-            bg="#ffffff",
-            highlightbackground="#e2e8f0",
+            bg=_CARD_BG,
+            highlightbackground=_BORDER,
             highlightthickness=1,
-            padx=12,
-            pady=10,
         )
         log_card.pack(fill="both", expand=True)
 
-        ttk.Label(log_card, text="Bilgi Mesajları", style="CardTitle.TLabel").pack(
-            anchor="w", pady=(0, 6)
-        )
+        log_inner = tk.Frame(log_card, bg=_CARD_BG)
+        log_inner.pack(fill="both", expand=True, padx=self._px(14), pady=self._px(11))
 
-        log_inner = tk.Frame(log_card, bg="#ffffff")
-        log_inner.pack(fill="both", expand=True)
+        tk.Label(
+            log_inner,
+            text="Bilgi Mesajları",
+            font=("Segoe UI", 9, "bold"),
+            bg=_CARD_BG,
+            fg=_TEXT_PRIMARY,
+        ).pack(anchor="w", pady=(0, self._px(6)))
+
+        log_wrap = tk.Frame(
+            log_inner,
+            bg=_NEUTRAL_BG,
+            highlightbackground="#e2e8f0",
+            highlightthickness=1,
+        )
+        log_wrap.pack(fill="both", expand=True)
 
         self._log_text = tk.Text(
-            log_inner,
-            height=7,
+            log_wrap,
             wrap="word",
             state="disabled",
-            bg="#f8fafc",
+            bg=_NEUTRAL_BG,
             fg="#1e293b",
             relief="flat",
+            bd=0,
             font=("Segoe UI", 8),
-            padx=6,
-            pady=6,
+            padx=self._px(8),
+            pady=self._px(6),
+            spacing2=2,
         )
-        scrollbar = ttk.Scrollbar(log_inner, command=self._log_text.yview)
+        scrollbar = ttk.Scrollbar(log_wrap, command=self._log_text.yview)
         self._log_text.configure(yscrollcommand=scrollbar.set)
         self._log_text.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        # Alt bilgilendirme
+        tk.Label(
+            container,
+            text="Pencereyi kapattığınızda uygulama sistem tepsisinde çalışmaya devam eder.",
+            font=("Segoe UI", 8),
+            bg=_BG,
+            fg=_TEXT_MUTED,
+        ).pack(anchor="center", pady=(self._px(8), 0))
 
     def _center_window(self) -> None:
         self.root.update_idletasks()
@@ -306,7 +456,7 @@ class GsbGuiApp:
         self.root.geometry(f"{width}x{height}+{x}+{y}")
 
     def _toggle_password_visibility(self) -> None:
-        self._password_entry.configure(show="" if self._show_password_var.get() else "*")
+        self._password_entry.configure(show="" if self._show_password_var.get() else "•")
 
     def _read_inputs(self) -> tuple[str, str]:
         return self._username_var.get().strip(), self._password_var.get()
@@ -366,12 +516,13 @@ class GsbGuiApp:
             pass
 
     def set_state(self, state: ConnectionState, message: str = "") -> None:
-        """Bağlantı durumu rozetini ve bilgi şeridini günceller (thread-safe)."""
+        """Bağlantı durumu rozetini, pencere ikonunu ve bilgi şeridini günceller (thread-safe)."""
 
         def _apply() -> None:
-            fg, bg = _STATE_BADGE_COLORS.get(state, ("#475569", "#e2e8f0"))
-            self._status_var.set(state.value)
-            self._status_badge.configure(fg=fg, bg=bg)
+            fg, bg, border = _STATE_BADGE_COLORS.get(state, ("#475569", "#f1f5f9", "#cbd5e1"))
+            self._status_var.set(f"● {state.value}")
+            self._status_badge.configure(fg=fg, bg=bg, highlightbackground=border)
+            self._set_window_icon(state)
             if message:
                 self._info_var.set(message)
 
