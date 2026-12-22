@@ -1,6 +1,6 @@
-# GSB Wi-Fi Oto-Giriş (Windows 11)
+# GSB Wi-Fi Oto-Giriş (Windows 10 / 11)
 
-Windows 11 için geliştirilmiş, tarayıcı açmadan **GSB Wi-Fi (`wifi.gsb.gov.tr`)** captive portalına otomatik oturum açan ve tek tıkla oturumu sonlandırabilen sade masaüstü + sistem tepsisi (system tray) uygulaması.
+Windows 10 / 11 (64-bit) için geliştirilmiş, tarayıcı açmadan **GSB Wi-Fi (`wifi.gsb.gov.tr`)** captive portalına otomatik oturum açan ve tek tıkla oturumu sonlandırabilen sade masaüstü + sistem tepsisi (system tray) uygulaması.
 
 ## Hızlı Kullanım (Kurulum Gerektirmez)
 
