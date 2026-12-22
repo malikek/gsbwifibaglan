@@ -1,0 +1,462 @@
+"""GSB Wi-Fi captive portal istemcisi (wifi.gsb.gov.tr)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+import logging
+import time
+from typing import Callable, Dict, Optional
+from urllib.parse import urljoin, urlparse
+
+from bs4 import BeautifulSoup
+import requests
+import urllib3
+
+from credentials import Credentials
+
+logger = logging.getLogger(__name__)
+
+# --- GSB Portal Konfigürasyonu ---
+PORTAL_HOST = "wifi.gsb.gov.tr"
+PORTAL_BASE_URL = f"https://{PORTAL_HOST}"
+LOGIN_PAGE_URL = f"{PORTAL_BASE_URL}/login.html"
+LOGIN_POST_URL = f"{PORTAL_BASE_URL}/j_spring_security_check"
+# GSB Wi-Fi gerçek çıkış adresi (/logout -> 302 -> /cikisSon.html?logout=1 -> 3 sn -> /login.html?logout=1)
+DEFAULT_LOGOUT_URL = f"{PORTAL_BASE_URL}/logout"
+
+# Captive portal kontrol adresleri
+CAPTIVE_CHECK_URL = "http://detectportal.firefox.com/success.txt"
+CAPTIVE_FALLBACK_URL = "http://neverssl.com"
+CAPTIVE_EXPECTED_TEXT = "success"
+
+DEFAULT_TIMEOUT = 10.0
+
+# GSB portal sertifika uyarısını bastırırken yalnızca portal alan adı için verify=False kullanılır.
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+class ConnectionState(Enum):
+    """Ağ ve portal oturum durumu."""
+
+    ONLINE = "İnternet Aktif"
+    PORTAL_LOGIN_REQUIRED = "Giriş Gerekli"
+    LOGIN_FAILED = "Giriş Başarısız"
+    NO_NETWORK = "Ağ Yok / Ulaşılamıyor"
+    LOGGED_OUT = "Çıkış Yapıldı"
+    NO_CREDENTIALS = "Kimlik Bilgisi Eksik"
+
+
+@dataclass(frozen=True)
+class PortalResult:
+    """Portal işlem sonucu."""
+
+    state: ConnectionState
+    message: str
+
+
+class GsbPortalClient:
+    """wifi.gsb.gov.tr için oturum açma, kontrol etme ve çıkış yapma istemcisi."""
+
+    def __init__(self, timeout: float = DEFAULT_TIMEOUT) -> None:
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Accept": (
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,"
+                    "image/avif,image/webp,*/*;q=0.8"
+                ),
+                "Accept-Language": "tr,en-US;q=0.9,en;q=0.8",
+            }
+        )
+
+    def _is_portal_url(self, url: str) -> bool:
+        parsed = urlparse(url)
+        return (parsed.hostname or "").lower() == PORTAL_HOST
+
+    def _verify_for_url(self, url: str) -> bool:
+        # Yalnızca portal domain'i için SSL doğrulaması devre dışı bırakılır.
+        return not self._is_portal_url(url)
+
+    def check_internet(self) -> ConnectionState:
+        """Captive portal kontrolü yaparak internet erişiminin açık olup olmadığını belirler."""
+        probe_headers = {
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+            "Connection": "close",
+        }
+        try:
+            response = requests.get(
+                CAPTIVE_CHECK_URL,
+                headers=probe_headers,
+                timeout=self.timeout,
+                allow_redirects=False,
+            )
+            if (
+                response.status_code == 200
+                and response.text.strip().lower() == CAPTIVE_EXPECTED_TEXT
+            ):
+                return ConnectionState.ONLINE
+
+            if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
+                return ConnectionState.PORTAL_LOGIN_REQUIRED
+
+            # Beklenmedik bir içerik döndüyse captive portal araya girmiş olabilir.
+            if PORTAL_HOST in response.text or "j_spring_security_check" in response.text:
+                return ConnectionState.PORTAL_LOGIN_REQUIRED
+
+        except requests.exceptions.RequestException as exc:
+            logger.debug("Birincil captive portal kontrolü başarısız: %s", exc)
+
+        # Yedek kontrol: neverssl.com
+        try:
+            fallback = requests.get(
+                CAPTIVE_FALLBACK_URL,
+                headers=probe_headers,
+                timeout=self.timeout,
+                allow_redirects=True,
+                verify=True,
+            )
+            if self._is_portal_url(fallback.url) or "j_spring_security_check" in fallback.text:
+                return ConnectionState.PORTAL_LOGIN_REQUIRED
+            if fallback.status_code == 200:
+                return ConnectionState.ONLINE
+            return ConnectionState.NO_NETWORK
+        except requests.exceptions.SSLError:
+            return ConnectionState.PORTAL_LOGIN_REQUIRED
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Ağ bağlantısı kontrol edilemedi: %s", exc)
+            return ConnectionState.NO_NETWORK
+
+    def _extract_login_form(self, html: str, base_url: str) -> tuple[str, Dict[str, str]]:
+        """Giriş sayfası HTML'inden action URL ve varsa gizli form alanlarını çıkarır."""
+        soup = BeautifulSoup(html, "html.parser")
+        form = soup.find("form", attrs={"name": "f"})
+        if form is None:
+            form = soup.find(
+                "form",
+                action=lambda value: isinstance(value, str)
+                and "j_spring_security_check" in value,
+            )
+
+        action_url = LOGIN_POST_URL
+        hidden_fields: Dict[str, str] = {}
+
+        if form is not None:
+            raw_action = form.get("action")
+            if isinstance(raw_action, str) and raw_action.strip():
+                action_url = urljoin(base_url, raw_action.strip())
+
+            for hidden in form.find_all("input", attrs={"type": "hidden"}):
+                name = hidden.get("name")
+                if isinstance(name, str) and name:
+                    value = hidden.get("value")
+                    hidden_fields[name] = value if isinstance(value, str) else ""
+
+        return action_url, hidden_fields
+
+    def _extract_end_session_form(
+        self, html: str, base_url: str
+    ) -> Optional[tuple[str, Dict[str, str]]]:
+        """Ana sayfadaki 'Oturumu Sonlandır' PrimeFaces AJAX formunu ve ViewState'i ayrıştırır."""
+        soup = BeautifulSoup(html, "html.parser")
+        form = soup.find("form", attrs={"id": "servisUpdateForm"})
+        if form is None:
+            for candidate in soup.find_all("form"):
+                if "oturumu sonlandır" in candidate.get_text(" ", strip=True).lower():
+                    form = candidate
+                    break
+        if form is None:
+            return None
+
+        raw_action = form.get("action")
+        action_url = (
+            urljoin(base_url, raw_action.strip())
+            if isinstance(raw_action, str) and raw_action.strip()
+            else f"{PORTAL_BASE_URL}/index.html"
+        )
+
+        button_id = "servisUpdateForm:j_idt127"
+        for btn in form.find_all("button"):
+            btn_text = btn.get_text(" ", strip=True).lower()
+            if "oturumu sonlandır" in btn_text or "end session" in btn_text or "çıkış" in btn_text:
+                name_or_id = btn.get("name") or btn.get("id")
+                if isinstance(name_or_id, str) and name_or_id.strip():
+                    button_id = name_or_id.strip()
+                    break
+
+        payload: Dict[str, str] = {
+            "javax.faces.partial.ajax": "true",
+            "javax.faces.source": button_id,
+            "javax.faces.partial.execute": "@all",
+            button_id: button_id,
+        }
+
+        for hidden in form.find_all("input", attrs={"type": "hidden"}):
+            name = hidden.get("name")
+            if isinstance(name, str) and name:
+                value = hidden.get("value")
+                payload[name] = value if isinstance(value, str) else ""
+
+        return action_url, payload
+
+    def _detect_login_error(self, response: requests.Response) -> Optional[str]:
+        """Giriş sonrası yanıtın hata içerip içermediğini kontrol eder."""
+        final_url = response.url.lower()
+        body_lower = response.text.lower()
+
+        if "login.html" in final_url and "error" in final_url:
+            return "Kullanıcı adı veya şifre hatalı."
+
+        soup = BeautifulSoup(response.text, "html.parser")
+        if soup.find("input", attrs={"name": "j_password"}) is not None:
+            for cls in ("myinfo", "ui-messages-error-summary", "error"):
+                elem = soup.find(class_=cls)
+                if elem:
+                    msg = elem.get_text(" ", strip=True)
+                    if msg:
+                        return msg
+            if "hatalı" in body_lower or "geçersiz" in body_lower or "yanlış" in body_lower:
+                return "Kullanıcı adı veya şifre hatalı."
+            return "Giriş sayfasına geri yönlendirildi; bilgiler reddedilmiş olabilir."
+
+        return None
+
+    def login(
+        self,
+        credentials: Credentials,
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> PortalResult:
+        """Portal sayfasını çekip oturum açma POST isteğini gönderir."""
+
+        def emit(msg: str) -> None:
+            if on_status is not None:
+                on_status(msg)
+
+        logger.info("GSB Wi-Fi portalına giriş deneniyor...")
+        emit("Portal sayfası açılıyor...")
+
+        try:
+            page_response = self.session.get(
+                LOGIN_PAGE_URL,
+                timeout=self.timeout,
+                verify=self._verify_for_url(LOGIN_PAGE_URL),
+                allow_redirects=True,
+            )
+            page_response.raise_for_status()
+        except requests.exceptions.SSLError as exc:
+            logger.error("Portal SSL hatası: %s", exc)
+            return PortalResult(ConnectionState.NO_NETWORK, "Portal SSL bağlantısı kurulamadı.")
+        except requests.exceptions.Timeout:
+            logger.error("Portal giriş sayfası zaman aşımına uğradı.")
+            return PortalResult(ConnectionState.NO_NETWORK, "Portal yanıt vermedi (zaman aşımı).")
+        except requests.exceptions.RequestException as exc:
+            logger.error("Portal giriş sayfasına ulaşılamadı: %s", exc)
+            return PortalResult(ConnectionState.NO_NETWORK, "Portal sayfasına ulaşılamadı.")
+
+        action_url, form_data = self._extract_login_form(page_response.text, page_response.url)
+        form_data.update(
+            {
+                "j_username": credentials.username,
+                "j_password": credentials.password,
+                "submit": "Giriş",
+            }
+        )
+
+        post_headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": PORTAL_BASE_URL,
+            "Referer": page_response.url,
+        }
+
+        emit("Bağlantı deneniyor, giriş isteği gönderiliyor...")
+        try:
+            login_response = self.session.post(
+                action_url,
+                data=form_data,
+                headers=post_headers,
+                timeout=self.timeout,
+                verify=self._verify_for_url(action_url),
+                allow_redirects=True,
+            )
+        except requests.exceptions.SSLError as exc:
+            logger.error("Giriş isteğinde SSL hatası: %s", exc)
+            return PortalResult(ConnectionState.NO_NETWORK, "Giriş sırasında SSL hatası oluştu.")
+        except requests.exceptions.Timeout:
+            logger.error("Giriş isteği zaman aşımına uğradı.")
+            return PortalResult(ConnectionState.NO_NETWORK, "Giriş isteği zaman aşımına uğradı.")
+        except requests.exceptions.RequestException as exc:
+            logger.error("Giriş isteği başarısız: %s", exc)
+            return PortalResult(ConnectionState.NO_NETWORK, "Giriş isteği gönderilemedi.")
+
+        error_message = self._detect_login_error(login_response)
+        if error_message:
+            logger.warning("Portal girişi reddedildi: %s", error_message)
+            return PortalResult(ConnectionState.LOGIN_FAILED, error_message)
+
+        emit("İnternet bağlantısı doğrulanıyor...")
+        # Son kontrol: internet gerçekten açıldı mı?
+        state = self.check_internet()
+        if state == ConnectionState.ONLINE:
+            logger.info("GSB Wi-Fi oturumu başarıyla açıldı.")
+            return PortalResult(ConnectionState.ONLINE, "Oturum başarıyla açıldı.")
+
+        if login_response.status_code == 200 and self._is_portal_url(login_response.url):
+            logger.info("Portal yanıtı alındı; bağlantı kısa süre içinde aktifleşebilir.")
+            return PortalResult(
+                state,
+                "Giriş yanıtı alındı ancak internet henüz doğrulanamadı.",
+            )
+
+        logger.warning("Giriş sonrası bağlantı durumu: %s", state.value)
+        return PortalResult(ConnectionState.LOGIN_FAILED, f"Bağlantı durumu: {state.value}")
+
+    def _send_logout_request(self, logout_url: str) -> requests.Response:
+        return self.session.get(
+            logout_url,
+            headers={"Referer": f"{PORTAL_BASE_URL}/"},
+            timeout=self.timeout,
+            verify=self._verify_for_url(logout_url),
+            allow_redirects=True,
+        )
+
+    def _authenticate_portal_session(self, credentials: Credentials) -> Optional[requests.Response]:
+        """Portal üzerinde aktif web oturumu (JSESSIONID) açar ve ana sayfa yanıtını döndürür."""
+        page_resp = self.session.get(
+            LOGIN_PAGE_URL,
+            timeout=self.timeout,
+            verify=self._verify_for_url(LOGIN_PAGE_URL),
+            allow_redirects=True,
+        )
+        page_resp.raise_for_status()
+
+        action_url, form_data = self._extract_login_form(page_resp.text, page_resp.url)
+        form_data.update(
+            {
+                "j_username": credentials.username,
+                "j_password": credentials.password,
+                "submit": "Giriş",
+            }
+        )
+        return self.session.post(
+            action_url,
+            data=form_data,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Origin": PORTAL_BASE_URL,
+                "Referer": page_resp.url,
+            },
+            timeout=self.timeout,
+            verify=self._verify_for_url(action_url),
+            allow_redirects=True,
+        )
+
+    def _wait_for_disconnect(self, max_wait_seconds: float = 8.0) -> ConnectionState:
+        """Çıkış sonrası GSB güvenlik duvarının oturumu düşürmesini kısa süre bekler."""
+        deadline = time.monotonic() + max_wait_seconds
+        state = ConnectionState.ONLINE
+        while time.monotonic() < deadline:
+            time.sleep(2.0)
+            state = self.check_internet()
+            if state != ConnectionState.ONLINE:
+                return state
+        return state
+
+    def logout(
+        self,
+        credentials: Optional[Credentials] = None,
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> PortalResult:
+        """Aktif GSB Wi-Fi oturumunu 'Oturumu Sonlandır' (PrimeFaces AJAX) + /logout ile kapatır."""
+
+        def emit(msg: str) -> None:
+            if on_status is not None:
+                on_status(msg)
+
+        emit("Portal oturumu kontrol ediliyor...")
+        try:
+            home_resp = self.session.get(
+                f"{PORTAL_BASE_URL}/",
+                timeout=self.timeout,
+                verify=self._verify_for_url(PORTAL_BASE_URL),
+                allow_redirects=True,
+            )
+
+            end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
+
+            # Uygulama bu oturumla giriş yapmadıysa (tarayıcıdan girildiyse) önce web oturumu aç.
+            if end_form is None and credentials is not None:
+                emit("Portal oturumu senkronize ediliyor...")
+                logger.info("Oturumu Sonlandır formu bulunamadı; portal oturumu yenileniyor.")
+                auth_resp = self._authenticate_portal_session(credentials)
+                if auth_resp is not None:
+                    end_form = self._extract_end_session_form(auth_resp.text, auth_resp.url)
+                    if end_form is None:
+                        home_resp = self.session.get(
+                            f"{PORTAL_BASE_URL}/",
+                            timeout=self.timeout,
+                            verify=self._verify_for_url(PORTAL_BASE_URL),
+                            allow_redirects=True,
+                        )
+                        end_form = self._extract_end_session_form(home_resp.text, home_resp.url)
+
+            if end_form is not None:
+                action_url, ajax_payload = end_form
+                emit("Oturumu Sonlandır isteği gönderiliyor...")
+                logger.info("Oturumu Sonlandır AJAX POST gönderiliyor: %s", action_url)
+                ajax_resp = self.session.post(
+                    action_url,
+                    data=ajax_payload,
+                    headers={
+                        "Accept": "application/xml, text/xml, */*; q=0.01",
+                        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                        "Faces-Request": "partial/ajax",
+                        "X-Requested-With": "XMLHttpRequest",
+                        "Origin": PORTAL_BASE_URL,
+                        "Referer": f"{PORTAL_BASE_URL}/",
+                    },
+                    timeout=self.timeout,
+                    verify=self._verify_for_url(action_url),
+                    allow_redirects=True,
+                )
+                logger.info("Oturumu Sonlandır yanıtı: HTTP %s", ajax_resp.status_code)
+            else:
+                logger.warning("Oturumu Sonlandır formu sayfada bulunamadı; yalnızca /logout denenecek.")
+
+            # Web portal oturumunu da kapat
+            emit("Web oturumu kapatılıyor...")
+            logout_resp = self._send_logout_request(DEFAULT_LOGOUT_URL)
+            logger.info(
+                "Web çıkış yanıtı: HTTP %s, son URL: %s",
+                logout_resp.status_code,
+                logout_resp.url,
+            )
+
+            emit("Çıkış işleniyor, bağlantı kontrol ediliyor...")
+            after_state = self._wait_for_disconnect()
+            self.session.cookies.clear()
+
+            if after_state == ConnectionState.PORTAL_LOGIN_REQUIRED:
+                logger.info("GSB Wi-Fi oturumundan başarıyla çıkış yapıldı.")
+                return PortalResult(ConnectionState.LOGGED_OUT, "Oturumdan çıkış yapıldı.")
+
+            if after_state == ConnectionState.ONLINE:
+                logger.warning("Oturumu Sonlandır sonrası internet hâlâ açık görünüyor.")
+                return PortalResult(
+                    ConnectionState.ONLINE,
+                    "Çıkış isteği gönderildi ancak internet hâlâ açık görünüyor.",
+                )
+
+            return PortalResult(
+                ConnectionState.LOGGED_OUT,
+                f"Çıkış isteği tamamlandı (durum: {after_state.value}).",
+            )
+        except requests.exceptions.RequestException as exc:
+            logger.error("Çıkış isteği başarısız: %s", exc)
+            return PortalResult(ConnectionState.NO_NETWORK, "Çıkış yapılırken ağ hatası oluştu.")

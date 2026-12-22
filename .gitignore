@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Sanal ortamlar
+.venv/
+.venv-*/
+venv/
+env/
+
+# PyInstaller derleme çıktıları
+build/
+dist/
+*.spec
+app_icon.ico
+
+# IDE ve yerel araçlar
+.vscode/
+.idea/
+.agent/
+*.log
+.env
+Thumbs.db
+.DS_Store
