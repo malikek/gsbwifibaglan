@@ -8,7 +8,7 @@ from typing import Optional
 
 from credentials import Credentials, load_credentials, save_credentials
 from gui_app import GsbGuiApp
-from portal_client import ConnectionState, GsbPortalClient
+from portal_client import ActiveDeviceSession, ConnectionState, GsbPortalClient
 from tray_app import GsbTrayApp
 
 CHECK_INTERVAL_SECONDS = 30.0
@@ -121,8 +121,45 @@ class AutoLoginController:
                 self._consecutive_failures = 0
             elif result.state == ConnectionState.LOGIN_FAILED:
                 self._consecutive_failures += 1
+            elif result.state == ConnectionState.MAX_DEVICES_REACHED:
+                self._consecutive_failures = MAX_CONSECUTIVE_FAILURES_BEFORE_PAUSE
 
             self._update_both(result.state, result.message, log=True, notify=notify)
+
+            if (
+                not is_auto
+                and result.state == ConnectionState.MAX_DEVICES_REACHED
+                and result.active_device is not None
+            ):
+                active_device = result.active_device
+                self.gui.ask_terminate_other_session(
+                    active_device=active_device,
+                    on_confirm=lambda: self.terminate_other_and_login(active_device),
+                    on_cancel=lambda: self._update_both(
+                        ConnectionState.MAX_DEVICES_REACHED,
+                        "Diğer cihazdaki oturum korundu. Giriş yapılmadı.",
+                        log=True,
+                    ),
+                )
+
+    def terminate_other_and_login(self, active_device: ActiveDeviceSession) -> None:
+        """Kullanıcı onaylarsa diğer cihazdaki oturumu kapatıp bu cihazda giriş yapar."""
+
+        def _do_takeover() -> None:
+            with self._action_lock:
+                creds = self._credentials
+                if creds is None:
+                    return
+                result = self._client.terminate_other_session_and_login(
+                    credentials=creds,
+                    active_device=active_device,
+                    on_status=self._emit_status,
+                )
+                if result.state == ConnectionState.ONLINE:
+                    self._consecutive_failures = 0
+                self._update_both(result.state, result.message, log=True, notify=True)
+
+        threading.Thread(target=_do_takeover, daemon=True).start()
 
     def manual_login(self, username: Optional[str], password: Optional[str]) -> None:
         """Arayüz veya tepsiden tetiklenen manuel giriş işlemi."""

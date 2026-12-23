@@ -41,10 +41,23 @@ class ConnectionState(Enum):
 
     ONLINE = "İnternet Aktif"
     PORTAL_LOGIN_REQUIRED = "Giriş Gerekli"
+    MAX_DEVICES_REACHED = "Başka Cihazda Açık"
     LOGIN_FAILED = "Giriş Başarısız"
     NO_NETWORK = "Ağ Yok / Ulaşılamıyor"
     LOGGED_OUT = "Çıkış Yapıldı"
     NO_CREDENTIALS = "Kimlik Bilgisi Eksik"
+
+
+@dataclass(frozen=True)
+class ActiveDeviceSession:
+    """maksimumCihazHakkiDolu.html sayfasında listelenen diğer cihaz oturumu."""
+
+    start_time: str
+    mac_address: str
+    action_url: str
+    form_id: str
+    button_id: str
+    hidden_fields: Dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -53,6 +66,7 @@ class PortalResult:
 
     state: ConnectionState
     message: str
+    active_device: Optional[ActiveDeviceSession] = None
 
 
 class GsbPortalClient:
@@ -206,6 +220,82 @@ class GsbPortalClient:
 
         return action_url, payload
 
+    def _extract_max_device_session(
+        self, html: str, base_url: str
+    ) -> Optional[ActiveDeviceSession]:
+        """maksimumCihazHakkiDolu.html sayfasındaki aktif cihaz bilgisini ve sonlandırma formunu okur."""
+        soup = BeautifulSoup(html, "html.parser")
+        tbody = soup.find("tbody", class_="ui-datatable-data")
+        if tbody is None:
+            tbody = soup.find("tbody", id=lambda v: isinstance(v, str) and v.endswith("_data"))
+
+        start_time = "Bilinmiyor"
+        mac_address = "Bilinmiyor"
+        form = None
+
+        if tbody is not None:
+            row = tbody.find("tr", attrs={"role": "row"}) or tbody.find("tr")
+            if row is not None:
+                cells = row.find_all("td")
+                if len(cells) >= 2:
+                    start_time = cells[0].get_text(" ", strip=True) or start_time
+                    mac_address = cells[1].get_text(" ", strip=True) or mac_address
+                form = row.find("form")
+
+        if form is None:
+            for candidate in soup.find_all("form"):
+                if "sonlandır" in candidate.get_text(" ", strip=True).lower():
+                    form = candidate
+                    break
+
+        if form is None:
+            return None
+
+        raw_action = form.get("action")
+        action_url = (
+            urljoin(base_url, raw_action.strip())
+            if isinstance(raw_action, str) and raw_action.strip()
+            else f"{PORTAL_BASE_URL}/maksimumCihazHakkiDolu.html"
+        )
+        form_id = str(form.get("id") or form.get("name") or "").strip()
+
+        button_id = ""
+        for btn in form.find_all("button"):
+            btn_type = str(btn.get("type", "")).lower()
+            btn_text = btn.get_text(" ", strip=True).lower()
+            if btn_type == "submit" or "sonlandır" in btn_text or "terminate" in btn_text:
+                button_id = str(btn.get("name") or btn.get("id") or "").strip()
+                if button_id:
+                    break
+
+        if not form_id or not button_id:
+            return None
+
+        hidden_fields: Dict[str, str] = {}
+        for hidden in form.find_all("input", attrs={"type": "hidden"}):
+            name = hidden.get("name")
+            if isinstance(name, str) and name:
+                value = hidden.get("value")
+                hidden_fields[name] = value if isinstance(value, str) else ""
+
+        return ActiveDeviceSession(
+            start_time=start_time,
+            mac_address=mac_address,
+            action_url=action_url,
+            form_id=form_id,
+            button_id=button_id,
+            hidden_fields=hidden_fields,
+        )
+
+    def _is_max_devices_page(self, response: requests.Response) -> bool:
+        url_lower = response.url.lower()
+        body_lower = response.text.lower()
+        return (
+            "maksimumcihazhakkidolu" in url_lower
+            or "maksimum giriş sayısına ulaştınız" in body_lower
+            or "maksimum cihaz hakkı dolu" in body_lower
+        )
+
     def _detect_login_error(self, response: requests.Response) -> Optional[str]:
         """Giriş sonrası yanıtın hata içerip içermediğini kontrol eder."""
         final_url = response.url.lower()
@@ -294,6 +384,23 @@ class GsbPortalClient:
         except requests.exceptions.RequestException as exc:
             logger.error("Giriş isteği başarısız: %s", exc)
             return PortalResult(ConnectionState.NO_NETWORK, "Giriş isteği gönderilemedi.")
+
+        if self._is_max_devices_page(login_response):
+            active_device = self._extract_max_device_session(
+                login_response.text, login_response.url
+            )
+            logger.warning("Maksimum cihaz hakkı dolu (başka cihazda aktif oturum var).")
+            detail = "Başka bir cihazda aktif oturum var."
+            if active_device is not None:
+                detail = (
+                    f"Başka cihazda aktif oturum var "
+                    f"(MAC: {active_device.mac_address}, {active_device.start_time})."
+                )
+            return PortalResult(
+                ConnectionState.MAX_DEVICES_REACHED,
+                detail,
+                active_device=active_device,
+            )
 
         error_message = self._detect_login_error(login_response)
         if error_message:
@@ -499,3 +606,68 @@ class GsbPortalClient:
         except requests.exceptions.RequestException as exc:
             logger.error("Çıkış isteği başarısız: %s", exc)
             return PortalResult(ConnectionState.NO_NETWORK, "Çıkış yapılırken ağ hatası oluştu.")
+
+    def terminate_other_session_and_login(
+        self,
+        credentials: Credentials,
+        active_device: ActiveDeviceSession,
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> PortalResult:
+        """Diğer cihazdaki aktif oturumu (maksimumCihazHakkiDolu.html) sonlandırıp bu cihazda giriş yapar."""
+
+        def emit(msg: str) -> None:
+            if on_status is not None:
+                on_status(msg)
+
+        payload: Dict[str, str] = {
+            "javax.faces.partial.ajax": "true",
+            "javax.faces.source": active_device.button_id,
+            "javax.faces.partial.execute": "@all",
+            "javax.faces.partial.render": active_device.form_id,
+            active_device.button_id: active_device.button_id,
+        }
+        payload.update(active_device.hidden_fields)
+        payload.setdefault(active_device.form_id, active_device.form_id)
+
+        emit(f"Diğer cihazdaki oturum sonlandırılıyor ({active_device.mac_address})...")
+        logger.info(
+            "Diğer cihaz oturumu sonlandırılıyor: %s (source=%s)",
+            active_device.action_url,
+            active_device.button_id,
+        )
+        try:
+            resp = self.session.post(
+                active_device.action_url,
+                data=payload,
+                headers={
+                    "Accept": "application/xml, text/xml, */*; q=0.01",
+                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                    "Faces-Request": "partial/ajax",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Origin": PORTAL_BASE_URL,
+                    "Referer": active_device.action_url,
+                },
+                timeout=self.timeout,
+                verify=self._verify_for_url(active_device.action_url),
+                allow_redirects=True,
+            )
+            logger.info("Diğer cihaz sonlandırma yanıtı: HTTP %s", resp.status_code)
+
+            # Portal akışıyla uyumlu olarak /logout ile mevcut ara oturumu temizle
+            try:
+                self._send_logout_request(DEFAULT_LOGOUT_URL)
+            except requests.exceptions.RequestException:
+                pass
+
+            self.session.cookies.clear()
+            emit("Diğer oturumun düşmesi bekleniyor (4 sn)...")
+            time.sleep(4.0)
+        except requests.exceptions.RequestException as exc:
+            logger.error("Diğer cihaz oturumu sonlandırılamadı: %s", exc)
+            return PortalResult(
+                ConnectionState.NO_NETWORK,
+                "Diğer cihazdaki oturum sonlandırılırken ağ hatası oluştu.",
+            )
+
+        emit("Bu cihaz için yeniden giriş yapılıyor...")
+        return self.login(credentials, on_status=on_status)

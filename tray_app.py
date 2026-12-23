@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 _STATE_COLORS: dict[ConnectionState, tuple[int, int, int, int]] = {
     ConnectionState.ONLINE: (34, 197, 94, 255),  # Yeşil
     ConnectionState.PORTAL_LOGIN_REQUIRED: (234, 179, 8, 255),  # Sarı
+    ConnectionState.MAX_DEVICES_REACHED: (217, 119, 6, 255),  # Kehribar
     ConnectionState.LOGIN_FAILED: (239, 68, 68, 255),  # Kırmızı
     ConnectionState.NO_NETWORK: (148, 163, 184, 255),  # Gri
     ConnectionState.LOGGED_OUT: (249, 115, 22, 255),  # Turuncu

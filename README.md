@@ -17,11 +17,12 @@ Python veya herhangi bir sanal ortam kurmanıza gerek yoktur:
 
 > **Windows açılışında otomatik başlatma:** İndirdiğiniz `GSB-WiFi-OtoGiris.exe` dosyasının kısayolunu `Win + R` → `shell:startup` klasörüne ekleyebilirsiniz.
 >
-> **SmartScreen uyarısı:** Uygulama açık kaynaklı ve şu an kod imzasız bir `.exe` olduğundan ilk çalıştırmada Windows SmartScreen *"Bilinmeyen yayımcı"* uyarısı gösterebilir. `Ek bilgi → Yine de çalıştır` diyerek açabilir veya kaynak koddan kendiniz derleyebilirsiniz. Ayrıntılar için [Code Signing & Privacy Policy](CODE_SIGNING_POLICY.md).
+> **SmartScreen uyarısı:** Uygulama açık kaynaklı ve kod imzasız bir `.exe` olduğundan ilk çalıştırmada Windows SmartScreen *"Bilinmeyen yayımcı"* uyarısı gösterebilir. `Ek bilgi → Yine de çalıştır` diyerek açabilir veya kaynak koddan kendiniz derleyebilirsiniz.
 
 ## Özellikler
 
-- **Tarayıcı açmadan otomatik giriş:** İnternet bağlantısını periyodik olarak (`30 sn`) kontrol eder, captive portal algılandığında kayıtlı bilgilerle otomatik oturum açar.
+- **Tarayıcı açmadan giriş ve isteğe bağlı oto-giriş:** İnternet bağlantısını periyodik olarak (`30 sn`) kontrol eder; isteğe bağlı açılabilen otomatik giriş özelliğiyle oturum düştüğünde yeniden bağlanır.
+- **Başka cihazdaki oturumu sonlandırma:** Hesabınız başka bir cihazda (ör. telefon) açıksa cihazın MAC adresi ve giriş saatini göstererek tek tıkla o oturumu kapatıp bu bilgisayardan giriş yapma seçeneği sunar.
 - **Tek tıkla oturum sonlandırma:** Portal üzerindeki **`Oturumu Sonlandır`** ve `/logout` isteklerini doğrudan göndererek bağlantıyı güvenli şekilde keser ve otomatik girişi duraklatır.
 - **Sade masaüstü arayüzü:**
   - Canlı bağlantı durumu rozeti (`İnternet Aktif`, `Giriş Gerekli`, `Giriş Başarısız`, `Çıkış Yapıldı`, `Ağ Yok`)
@@ -71,12 +72,6 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
 ├── LICENSE              # MIT Lisansı
 └── README.md            # Proje dokümantasyonu
 ```
-
-## Code Signing
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(başvuru / onay sürecinde)*.
-
-Ayrıntılar ve gizlilik politikası için [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) dosyasını inceleyebilirsiniz.
 
 ## Lisans
 

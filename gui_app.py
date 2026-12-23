@@ -12,13 +12,14 @@ from typing import Callable, Optional
 from PIL import ImageTk
 
 from credentials import Credentials
-from portal_client import ConnectionState
+from portal_client import ActiveDeviceSession, ConnectionState
 from tray_app import create_status_icon
 
 # Durum rozeti renkleri: (yazı/nokta rengi, arka plan rengi, kenarlık rengi)
 _STATE_BADGE_COLORS: dict[ConnectionState, tuple[str, str, str]] = {
     ConnectionState.ONLINE: ("#15803d", "#dcfce7", "#86efac"),
     ConnectionState.PORTAL_LOGIN_REQUIRED: ("#a16207", "#fef9c3", "#fde047"),
+    ConnectionState.MAX_DEVICES_REACHED: ("#b45309", "#fef3c7", "#fcd34d"),
     ConnectionState.LOGIN_FAILED: ("#b91c1c", "#fee2e2", "#fca5a5"),
     ConnectionState.NO_NETWORK: ("#475569", "#f1f5f9", "#cbd5e1"),
     ConnectionState.LOGGED_OUT: ("#c2410c", "#ffedd5", "#fdba74"),
@@ -571,6 +572,35 @@ class GsbGuiApp:
             self._log_text.configure(state="disabled")
 
         self._run_on_ui(_apply)
+
+    def ask_terminate_other_session(
+        self,
+        active_device: ActiveDeviceSession,
+        on_confirm: Callable[[], None],
+        on_cancel: Callable[[], None],
+    ) -> None:
+        """Başka cihazda açık oturum varsa kapatıp devralmak için onay penceresi gösterir."""
+
+        def _prompt() -> None:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+            confirmed = messagebox.askyesno(
+                "Başka Cihazda Aktif Oturum",
+                (
+                    "Hesabınızla şu anda başka bir cihazda aktif GSB Wi-Fi oturumu var:\n\n"
+                    f"• Başlangıç Zamanı: {active_device.start_time}\n"
+                    f"• Cihaz MAC Adresi: {active_device.mac_address}\n\n"
+                    "Diğer cihazdaki oturumu sonlandırıp bu bilgisayardan giriş yapmak ister misiniz?"
+                ),
+                parent=self.root,
+            )
+            if confirmed:
+                on_confirm()
+            else:
+                on_cancel()
+
+        self._run_on_ui(_prompt)
 
     def show_window(self) -> None:
         """Pencereyi görünür yapar ve öne getirir (thread-safe)."""
