@@ -345,10 +345,16 @@ class GsbPortalClient:
             return PortalResult(ConnectionState.NO_NETWORK, "Portal SSL bağlantısı kurulamadı.")
         except requests.exceptions.Timeout:
             logger.error("Portal giriş sayfası zaman aşımına uğradı.")
-            return PortalResult(ConnectionState.NO_NETWORK, "Portal yanıt vermedi (zaman aşımı).")
+            return PortalResult(
+                ConnectionState.NO_NETWORK,
+                "Portal yanıt vermedi (zaman aşımı). Açık olan VPN veya DNS varsa kapatıp tekrar deneyin.",
+            )
         except requests.exceptions.RequestException as exc:
             logger.error("Portal giriş sayfasına ulaşılamadı: %s", exc)
-            return PortalResult(ConnectionState.NO_NETWORK, "Portal sayfasına ulaşılamadı.")
+            return PortalResult(
+                ConnectionState.NO_NETWORK,
+                "Portal sayfasına ulaşılamadı. Açık olan VPN veya DNS varsa kapatıp tekrar deneyin.",
+            )
 
         action_url, form_data = self._extract_login_form(page_response.text, page_response.url)
         form_data.update(

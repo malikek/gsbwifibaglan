@@ -455,6 +455,11 @@ class GsbGuiApp:
             pady=self._px(6),
             spacing2=2,
         )
+        self._log_text.tag_configure(
+            "warning",
+            foreground="#dc2626",
+            font=("Segoe UI", 8, "bold"),
+        )
         scrollbar = ttk.Scrollbar(log_wrap, command=self._log_text.yview)
         self._log_text.configure(yscrollcommand=scrollbar.set)
         self._log_text.pack(side="left", fill="both", expand=True)
@@ -544,7 +549,9 @@ class GsbGuiApp:
         except tk.TclError:
             pass
 
-    def set_state(self, state: ConnectionState, message: str = "") -> None:
+    def set_state(
+        self, state: ConnectionState, message: str = "", is_warning: bool = False
+    ) -> None:
         """Bağlantı durumu rozetini, pencere ikonunu ve bilgi şeridini günceller (thread-safe)."""
 
         def _apply() -> None:
@@ -554,20 +561,39 @@ class GsbGuiApp:
             self._set_window_icon(state)
             if message:
                 self._info_var.set(message)
+            if is_warning:
+                self._info_frame.configure(bg="#fef2f2", highlightbackground="#fecaca")
+                self._info_label.configure(bg="#fef2f2", fg="#dc2626")
+            else:
+                self._info_frame.configure(bg="#eff6ff", highlightbackground="#bfdbfe")
+                self._info_label.configure(bg="#eff6ff", fg="#1e3a8a")
 
         self._run_on_ui(_apply)
 
-    def set_info(self, message: str) -> None:
+    def set_info(self, message: str, is_warning: bool = False) -> None:
         """Sadece üst bilgi şeridini günceller (thread-safe)."""
-        self._run_on_ui(lambda: self._info_var.set(message))
 
-    def append_log(self, message: str) -> None:
+        def _apply() -> None:
+            self._info_var.set(message)
+            if is_warning:
+                self._info_frame.configure(bg="#fef2f2", highlightbackground="#fecaca")
+                self._info_label.configure(bg="#fef2f2", fg="#dc2626")
+            else:
+                self._info_frame.configure(bg="#eff6ff", highlightbackground="#bfdbfe")
+                self._info_label.configure(bg="#eff6ff", fg="#1e3a8a")
+
+        self._run_on_ui(_apply)
+
+    def append_log(self, message: str, is_warning: bool = False) -> None:
         """Zaman damgalı kullanıcı bilgi mesajı ekler (thread-safe)."""
         timestamp = datetime.now().strftime("%H:%M:%S")
 
         def _apply() -> None:
             self._log_text.configure(state="normal")
-            self._log_text.insert("end", f"[{timestamp}] {message}\n")
+            if is_warning:
+                self._log_text.insert("end", f"[{timestamp}] {message}\n", "warning")
+            else:
+                self._log_text.insert("end", f"[{timestamp}] {message}\n")
             self._log_text.see("end")
             self._log_text.configure(state="disabled")
 

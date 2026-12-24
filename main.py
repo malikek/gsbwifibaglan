@@ -72,10 +72,11 @@ class AutoLoginController:
         message: str,
         log: bool = False,
         notify: bool = False,
+        is_warning: bool = False,
     ) -> None:
-        self.gui.set_state(state, message)
+        self.gui.set_state(state, message, is_warning=is_warning)
         if log and message:
-            self.gui.append_log(message)
+            self.gui.append_log(message, is_warning=is_warning)
         self.tray.update_state(state, message, notify=notify)
 
     def save_user_credentials(self, username: str, password: str) -> None:
@@ -124,7 +125,19 @@ class AutoLoginController:
             elif result.state == ConnectionState.MAX_DEVICES_REACHED:
                 self._consecutive_failures = MAX_CONSECUTIVE_FAILURES_BEFORE_PAUSE
 
-            self._update_both(result.state, result.message, log=True, notify=notify)
+            is_network_failure = result.state == ConnectionState.NO_NETWORK
+            self._update_both(
+                result.state,
+                result.message,
+                log=True,
+                notify=notify,
+                is_warning=is_network_failure,
+            )
+            if is_network_failure:
+                self.gui.append_log(
+                    "Açık olan VPN veya özel DNS varsa kapatınız; bağlandıktan sonra tekrar açabilirsiniz.",
+                    is_warning=True,
+                )
 
             if (
                 not is_auto
